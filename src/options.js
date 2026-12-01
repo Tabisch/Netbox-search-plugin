@@ -21,6 +21,7 @@ const jumpInput = document.getElementById("jumpToSingleMatch");
 const previewInput = document.getElementById("hoverPreview");
 const fieldsInput = document.getElementById("previewInFields");
 const pointerInput = document.getElementById("previewAtPointer");
+const pageCheckInput = document.getElementById("pageCheck");
 const status = document.getElementById("status");
 
 function showStatus(message, kind) {
@@ -100,6 +101,7 @@ jumpInput.checked = settings.jumpToSingleMatch;
 previewInput.checked = settings.hoverPreview;
 fieldsInput.checked = settings.previewInFields;
 pointerInput.checked = settings.previewAtPointer;
+pageCheckInput.checked = settings.pageCheck;
 updateApiDependents();
 apiInput.addEventListener("change", updateApiDependents);
 
@@ -173,13 +175,14 @@ form.addEventListener("submit", async (event) => {
   // the click.
   let apiEnabled = apiInput.checked;
   let hoverPreview = previewInput.checked;
+  let pageCheck = pageCheckInput.checked;
   let warning = "";
   if (apiEnabled) {
     const origins = instances.map((i) => originPattern(i.url));
-    // Access to all sites is only kept for the preview. Once granted it stays
-    // until the API features are turned off, since dropping it could also
-    // drop access to the instances.
-    if (hoverPreview) {
+    // Access to all sites is only kept for the preview and the page check.
+    // Once granted it stays until the API features are turned off, since
+    // dropping it could also drop access to the instances.
+    if (hoverPreview || pageCheck) {
       origins.push(...ALL_SITES);
     }
     let granted = false;
@@ -189,8 +192,8 @@ form.addEventListener("submit", async (event) => {
       warning = error.message;
     }
     if (!granted) {
-      apiEnabled = hoverPreview = false;
-      apiInput.checked = previewInput.checked = false;
+      apiEnabled = hoverPreview = pageCheck = false;
+      apiInput.checked = previewInput.checked = pageCheckInput.checked = false;
       updateApiDependents();
       warning = "Access was not granted, so the NetBox API features were turned off.";
     }
@@ -217,6 +220,7 @@ form.addEventListener("submit", async (event) => {
     hoverPreview,
     previewInFields: fieldsInput.checked,
     previewAtPointer: pointerInput.checked,
+    pageCheck,
     menuTypes: [...typesBox.querySelectorAll("input:checked")].map((box) => box.value),
   });
   if (warning) {

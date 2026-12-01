@@ -22,6 +22,9 @@ export const DEFAULTS = {
   previewInFields: false,
   // Place the preview at the mouse pointer instead of below the selection.
   previewAtPointer: false,
+  // For pages opened by IP address, look the address up in NetBox and offer
+  // to document it if it's missing. Also needs access to all sites.
+  pageCheck: false,
 };
 
 // Match pattern for chrome.permissions covering an instance.

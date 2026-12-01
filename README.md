@@ -62,6 +62,17 @@ button next to each instance checks the URL and token.
   prefix's mask (unless you selected one), the VRF, the tenant and the status (active, reserved or
   deprecated; container prefixes keep NetBox's default). An address that exists in a different
   VRF still counts as missing.
+- **"Do you want to document this IP?"** With **Offer to document IP addresses you browse to** on
+  (off by default), pages you open by IP address (e.g. a device's web interface at
+  `https://10.0.0.5`) are looked up in the default instance:
+  - If the address is in NetBox, a small note in the bottom right corner links to the IP address
+    entry and fades out after a few seconds.
+  - If it isn't, but lies inside a known prefix, a banner asks **Do you want to document this IP?**
+    **Document in NetBox** opens the add form prefilled as above. **Not now** stops asking for that
+    address until Chrome restarts.
+
+  Pages opened by host name, pages on your NetBox instances and addresses outside all known
+  prefixes are skipped. Like the selection preview, this needs access to all websites.
 
 ## Installation (unpacked)
 
@@ -81,6 +92,7 @@ manifest.json      Manifest V3 definition
 src/background.js  Service worker: context menus, omnibox, single-match lookup, preview requests
 src/api.js         NetBox REST API client (no chrome APIs)
 src/preview.js     Content script for the selection preview (only registered when enabled)
+src/pagecheck.js   Content script for the page check banner (only registered when enabled)
 src/netbox.js      NetBox URL building and IP/prefix/MAC/ASN detection (no chrome APIs)
 src/settings.js    Settings storage, migration, URL normalization and search helper
 src/options.*      Options page (instances, detection, menu object types)
@@ -113,9 +125,9 @@ Settings from version 1.0 (a single instance URL) are migrated automatically.
 - `contextMenus`: adds the "Search NetBox" entries for selected text and links.
 - `storage`: saves your settings (synced across your Chrome profile) and API tokens (this device only).
 - `activeTab` and `scripting`: read the text of a right-clicked link, and register the selection
-  preview script when it's enabled.
+  preview and page check scripts when they're enabled.
 - Optional host access: your NetBox instance URLs for the API features, and all websites for the
-  selection preview. Chrome asks when you turn these on, and access is returned when you turn the
+  selection preview and the page check. Chrome asks when you turn these on, and access is returned when you turn the
   API features off.
 
 Without the API features, the extension doesn't make network requests on its own; it only opens

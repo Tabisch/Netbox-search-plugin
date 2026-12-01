@@ -5,6 +5,7 @@ import {
   authHeader,
   checkConnection,
   describe,
+  findIpAddresses,
   ipCreateSuggestion,
   ipCreateUrl,
   mostSpecificPrefix,
@@ -192,4 +193,19 @@ test("ipCreateSuggestion skips existing IPs, IPs outside prefixes and other quer
   assert.equal(await ipCreateSuggestion(base, "", "10.1.2.0/24"), null);
   assert.equal(await ipCreateSuggestion(base, "", "sw01"), null);
   assert.equal(calls.length, before);
+});
+
+test("findIpAddresses lists the address in every VRF", async (t) => {
+  const calls = stubFetch(t, () =>
+    json({ count: 2, results: [
+      { id: 1, display: "10.1.2.5/24", description: "sw1", display_url: `${base}/ipam/ip-addresses/1/` },
+      { id: 2, display: "10.1.2.5/24", vrf: { id: 3, display: "Blue" }, display_url: `${base}/ipam/ip-addresses/2/` },
+    ] }),
+  );
+  const results = await findIpAddresses(base, "", "10.1.2.5");
+  assert.deepEqual(results.map((r) => [r.display, r.name, r.detail, r.url]), [
+    ["10.1.2.5/24", "sw1", "", `${base}/ipam/ip-addresses/1/`],
+    ["10.1.2.5/24", null, "Blue", `${base}/ipam/ip-addresses/2/`],
+  ]);
+  assert.equal(calls[0].url.searchParams.get("address"), "10.1.2.5");
 });

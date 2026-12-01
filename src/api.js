@@ -246,6 +246,16 @@ export async function ipCreateSuggestion(instanceUrl, token, query, { signal } =
   };
 }
 
+// The NetBox IP address objects (in any VRF) for `address`, as
+// { typeLabel, display, name, detail, url } results.
+export async function findIpAddresses(instanceUrl, token, address, { signal } = {}) {
+  const data = await apiGet(instanceUrl, token, "/ipam/ip-addresses/", { address, limit: 20 }, signal);
+  return (data.results ?? []).map((object) => {
+    const display = object.display ?? object.address ?? String(object.id);
+    return { typeLabel: "IP address", display, name: nameFor(object, display), detail: describe(object), url: webUrl(object, instanceUrl) };
+  });
+}
+
 // Returns NetBox's version string, or throws ApiError. /api/status/ can be
 // public, so a device list request confirms that we can actually read data.
 export async function checkConnection(instanceUrl, token, signal) {

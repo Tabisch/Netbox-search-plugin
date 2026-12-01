@@ -1,5 +1,5 @@
-import { ipCreateSuggestion, searchApi } from "./api.js";
-import { ALL, OBJECT_TYPES, buildSearchUrl } from "./netbox.js";
+import { findIpAddresses, ipCreateSuggestion, searchApi } from "./api.js";
+import { ALL, OBJECT_TYPES, buildSearchUrl, detectQuery } from "./netbox.js";
 import {
   ALL_SITES,
   findInstance,
@@ -122,40 +122,49 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
-// Hover preview: a content script registered for all sites, only while the
-// option is on and the permission is granted.
+// Content scripts for all sites, each only registered while its option is
+// on and access to all sites is granted:
+// - the selection preview, in all frames so selections inside framesets and
+//   iframes (e.g. switch web interfaces) get a preview too;
+// - the page check, in top frames only.
 const PREVIEW_SCRIPT_ID = "preview";
+const PAGE_CHECK_SCRIPT_ID = "pagecheck";
 
-async function syncPreviewScript() {
+const CONTENT_SCRIPTS = [
+  {
+    script: { id: PREVIEW_SCRIPT_ID, matches: ["<all_urls>"], js: ["src/preview.js"], runAt: "document_idle", allFrames: true },
+    enabled: (settings) => settings.hoverPreview,
+  },
+  {
+    script: { id: PAGE_CHECK_SCRIPT_ID, matches: ["http://*/*", "https://*/*"], js: ["src/pagecheck.js"], runAt: "document_idle", allFrames: false },
+    enabled: (settings) => settings.pageCheck,
+  },
+];
+
+async function syncContentScripts() {
   const settings = await getSettings();
-  const wanted =
-    settings.apiEnabled &&
-    settings.hoverPreview &&
-    settings.instances.length > 0 &&
-    (await chrome.permissions.contains({ origins: ALL_SITES }));
-  const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [PREVIEW_SCRIPT_ID] });
-  // All frames, so selections inside framesets and iframes (e.g. switch web
-  // interfaces) get a preview too.
-  const script = {
-    id: PREVIEW_SCRIPT_ID,
-    matches: ["<all_urls>"],
-    js: ["src/preview.js"],
-    runAt: "document_idle",
-    allFrames: true,
-  };
-  if (wanted && !registered.length) {
-    await chrome.scripting.registerContentScripts([script]);
-  } else if (wanted && !registered[0].allFrames) {
-    // Registered by an older version with top frames only.
-    await chrome.scripting.updateContentScripts([script]);
-  } else if (!wanted && registered.length) {
-    await chrome.scripting.unregisterContentScripts({ ids: [PREVIEW_SCRIPT_ID] });
+  const allowed =
+    settings.apiEnabled && settings.instances.length > 0 && (await chrome.permissions.contains({ origins: ALL_SITES }));
+  const registered = await chrome.scripting.getRegisteredContentScripts({
+    ids: CONTENT_SCRIPTS.map((c) => c.script.id),
+  });
+  for (const { script, enabled } of CONTENT_SCRIPTS) {
+    const wanted = allowed && enabled(settings);
+    const current = registered.find((r) => r.id === script.id);
+    if (wanted && !current) {
+      await chrome.scripting.registerContentScripts([script]);
+    } else if (wanted && current.allFrames !== script.allFrames) {
+      // Registered by an older version with other frame settings.
+      await chrome.scripting.updateContentScripts([script]);
+    } else if (!wanted && current) {
+      await chrome.scripting.unregisterContentScripts({ ids: [script.id] });
+    }
   }
 }
 
 let syncing = Promise.resolve();
 function queueSync() {
-  syncing = syncing.then(syncPreviewScript).catch((error) => console.error(error));
+  syncing = syncing.then(syncContentScripts).catch((error) => console.error(error));
   return syncing;
 }
 
@@ -211,6 +220,87 @@ async function previewLookup(query, senderUrl) {
   return value;
 }
 
+// Short-lived cache, so reloading or browsing within a device's web interface
+// doesn't hit the API every time.
+const pageCache = new Map();
+const PAGE_TTL_MS = 60_000;
+const DISMISSED_KEY = "page-check-dismissed";
+
+async function dismissedAddresses() {
+  const { [DISMISSED_KEY]: addresses = [] } = await chrome.storage.session.get(DISMISSED_KEY);
+  return addresses;
+}
+
+// "Not now" on the banner: no more offers for that address until the browser
+// restarts.
+async function dismissAddress(address) {
+  const addresses = await dismissedAddresses();
+  if (!addresses.includes(address)) {
+    await chrome.storage.session.set({ [DISMISSED_KEY]: [...addresses, address] });
+  }
+}
+
+// The page check, for pages opened by IP address (e.g. a device's web
+// interface at https://10.0.0.5): { status: "found", results } if the address
+// is in NetBox, { status: "missing", create } if it isn't but lies inside a
+// known prefix, otherwise null. Pages opened by host name are skipped.
+async function pageLookup(pageUrl) {
+  const settings = await getSettings();
+  if (!settings.pageCheck) {
+    return null;
+  }
+  const instance = findInstance(settings);
+  if (!(await hasApiAccess(settings, instance))) {
+    return null;
+  }
+  let url;
+  try {
+    url = new URL(pageUrl);
+  } catch {
+    return null;
+  }
+  if (!["http:", "https:"].includes(url.protocol)) {
+    return null;
+  }
+  const onNetBox = (i) => pageUrl === i.url || pageUrl.startsWith(`${i.url}/`);
+  if (settings.instances.some(onNetBox)) {
+    return null;
+  }
+
+  const detected = detectQuery(url.hostname.replace(/^\[|\]$/g, ""));
+  if (detected?.kind !== "IP address") {
+    return null;
+  }
+  const address = detected.params.address;
+  const key = `${instance.id}${SEP}${address}`;
+  const cached = pageCache.get(key);
+  if (cached && Date.now() - cached.time < PAGE_TTL_MS) {
+    return cached.value;
+  }
+
+  const token = (await getTokens())[instance.id];
+  let value = null;
+  try {
+    const results = await findIpAddresses(instance.url, token, address);
+    if (results.length) {
+      value = { status: "found", instanceName: instanceLabel(instance), address, results: results.slice(0, 5) };
+    } else if (!(await dismissedAddresses()).includes(address)) {
+      const create = await ipCreateSuggestion(instance.url, token, address);
+      if (create) {
+        value = { status: "missing", instanceName: instanceLabel(instance), address, create };
+      }
+    }
+  } catch {
+    value = null;
+  }
+  // A missing address isn't cached, so the offer disappears as soon as the
+  // address is documented.
+  if (value?.status !== "missing") {
+    pageCache.set(key, { time: Date.now(), value });
+  }
+  return value;
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) {
     return false;
@@ -224,6 +314,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.action === "preview" && typeof message.query === "string") {
     previewLookup(message.query.trim(), sender.url).then(sendResponse, () => sendResponse(null));
     return true;
+  }
+  if (message?.action === "pageCheck" && sender.tab && sender.frameId === 0) {
+    pageLookup(sender.url).then(sendResponse, () => sendResponse(null));
+    return true;
+  }
+  if (message?.action === "pageCheckDismiss" && typeof message.address === "string") {
+    dismissAddress(message.address).catch((error) => console.error(error));
+    return false;
   }
   return false;
 });
@@ -247,11 +345,13 @@ chrome.runtime.onStartup.addListener(() => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "sync") {
     previewCache.clear();
+    pageCache.clear();
     rebuildContextMenu();
     queueSync();
   }
   if (area === "local" && changes.tokens) {
     previewCache.clear();
+    pageCache.clear();
   }
 });
 
