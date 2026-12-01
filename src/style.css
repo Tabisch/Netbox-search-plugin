@@ -9,6 +9,7 @@
   --hover: #f0f3f6;
   --error: #cf222e;
   --ok: #1a7f37;
+  --warn: #bf8700;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -21,6 +22,7 @@
     --hover: #262c33;
     --error: #ff7b72;
     --ok: #3fb950;
+    --warn: #d29922;
   }
 }
 * { box-sizing: border-box; }
