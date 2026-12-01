@@ -33,7 +33,21 @@
     button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--border); }
     button.secondary:hover { background: var(--border); }
     button.icon { padding: 6px 10px; }
+    button.link, button.link:hover { padding: 0; background: none; border: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
     .actions { margin-top: 24px; }
+    .callout {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+      margin-top: 8px; padding: 10px 12px;
+      font-size: 13px; color: var(--fg);
+      background: color-mix(in srgb, var(--warn) 12%, transparent);
+      border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+      border-left: 4px solid var(--warn);
+      border-radius: 6px;
+    }
+    .callout[hidden] { display: none; }
+    .callout .text { flex: 1 1 260px; }
+    .callout strong { display: block; }
+    .callout button { padding: 6px 12px; white-space: nowrap; }
     @media (max-width: 520px) {
       .columns { display: none; }
       .instance { grid-template-columns: auto 1fr auto; }
@@ -107,6 +121,22 @@
         </label>
         <div class="hint">Shows a small card with NetBox matches from the default instance below selected text.
           This asks for access to all websites so the preview can run on them. Selected text is only sent to your NetBox.</div>
+        <div id="fileAccess" class="callout" role="status" hidden>
+          <div class="text">
+            <strong>Previews in local files are off</strong>
+            To also preview text in files opened directly in Chrome (<code>file://</code>, e.g. .json or .txt files), turn on
+            <em>Allow access to file URLs</em> on the extension's details page, come back here and click <em>Save</em>, then
+            reload those tabs.
+          </div>
+          <button type="button" id="openDetails">Open extension details</button>
+        </div>
+        <div id="filePermission" class="callout" role="status" hidden>
+          <div class="text">
+            <strong>Access to local files needed</strong>
+            Previews in files opened directly in Chrome (<code>file://</code>) need access to local files. Allow it, then reload those tabs.
+          </div>
+          <button type="button" id="allowFiles">Allow access</button>
+        </div>
       </div>
       <div class="field">
         <label class="check">
