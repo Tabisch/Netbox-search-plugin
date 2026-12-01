@@ -22,7 +22,6 @@ const previewInput = document.getElementById("hoverPreview");
 const fieldsInput = document.getElementById("previewInFields");
 const pointerInput = document.getElementById("previewAtPointer");
 const pageCheckInput = document.getElementById("pageCheck");
-const dohInput = document.getElementById("dohUrl");
 const status = document.getElementById("status");
 
 function showStatus(message, kind) {
@@ -103,7 +102,6 @@ previewInput.checked = settings.hoverPreview;
 fieldsInput.checked = settings.previewInFields;
 pointerInput.checked = settings.previewAtPointer;
 pageCheckInput.checked = settings.pageCheck;
-dohInput.value = settings.dohUrl;
 updateApiDependents();
 apiInput.addEventListener("change", updateApiDependents);
 
@@ -172,14 +170,6 @@ form.addEventListener("submit", async (event) => {
     list.querySelector(".url").focus();
     return;
   }
-  const dohUrl = normalizeInstanceUrl(dohInput.value);
-  dohInput.classList.remove("invalid");
-  if (dohInput.value.trim() && !dohUrl?.startsWith("https:")) {
-    showStatus("Please enter an https:// URL for the DNS-over-HTTPS server, or leave it empty.", "error");
-    dohInput.classList.add("invalid");
-    dohInput.focus();
-    return;
-  }
 
   // Ask for host access first: Chrome only allows it in direct response to
   // the click.
@@ -231,7 +221,6 @@ form.addEventListener("submit", async (event) => {
     previewInFields: fieldsInput.checked,
     previewAtPointer: pointerInput.checked,
     pageCheck,
-    dohUrl: dohUrl ?? "",
     menuTypes: [...typesBox.querySelectorAll("input:checked")].map((box) => box.value),
   });
   if (warning) {

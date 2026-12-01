@@ -62,28 +62,17 @@ button next to each instance checks the URL and token.
   prefix's mask (unless you selected one), the VRF, the tenant and the status (active, reserved or
   deprecated; container prefixes keep NetBox's default). An address that exists in a different
   VRF still counts as missing.
-- **Page check: "Do you want to document this IP?"** With **Check the IP address of pages you
-  visit** on (off by default), every page you open is looked up in the default instance:
-  - If the page's IP address or host name is in NetBox, a small note in the bottom right corner
-    links to the IP address entry and fades out after a few seconds.
-  - If it isn't, but the address lies inside a known prefix, a banner asks **Do you want to document
-    this IP?** **Document in NetBox** opens the add form prefilled as above, plus the page's host
-    name as the DNS name. **Not now** stops asking for that site until Chrome restarts. Addresses
-    outside all known prefixes (e.g. public websites) never get the banner.
+- **"Do you want to document this IP?"** With **Offer to document IP addresses you browse to** on
+  (off by default), pages you open by IP address (e.g. a device's web interface at
+  `https://10.0.0.5`) are looked up in the default instance:
+  - If the address is in NetBox, a small note in the bottom right corner links to the IP address
+    entry and fades out after a few seconds.
+  - If it isn't, but lies inside a known prefix, a banner asks **Do you want to document this IP?**
+    **Document in NetBox** opens the add form prefilled as above. **Not now** stops asking for that
+    address until Chrome restarts.
 
-  Host names are tied to IP addresses in three ways:
-  1. **The address Chrome connected to** (from the `webRequest` API). This uses your system's DNS,
-     so internal names, split DNS and `hosts` file entries work. Behind an HTTP proxy, Chrome
-     reports the proxy's address instead, so this can't tell the real one.
-  2. **The DNS name** field of NetBox IP addresses (case-insensitive exact match).
-  3. **DNS-over-HTTPS** (optional): Chrome extensions have no DNS API, so if Chrome didn't report a
-     connection address (e.g. the page came from the cache), the host name can be resolved through
-     a DoH server you enter in the options. The host names of pages you visit are sent to that
-     server, and public servers like `https://cloudflare-dns.com/dns-query` can't resolve internal
-     names, so an internal DoH server (Windows Server, AdGuard Home, Technitium, …) works best.
-
-  Pages on your NetBox instances are skipped. Like the selection preview, this needs access to all
-  websites.
+  Pages opened by host name, pages on your NetBox instances and addresses outside all known
+  prefixes are skipped. Like the selection preview, this needs access to all websites.
 
 ## Installation (unpacked)
 
@@ -104,14 +93,13 @@ src/background.js  Service worker: context menus, omnibox, single-match lookup, 
 src/api.js         NetBox REST API client (no chrome APIs)
 src/preview.js     Content script for the selection preview (only registered when enabled)
 src/pagecheck.js   Content script for the page check banner (only registered when enabled)
-src/dns.js         DNS-over-HTTPS resolver (no chrome APIs)
 src/netbox.js      NetBox URL building and IP/prefix/MAC/ASN detection (no chrome APIs)
 src/settings.js    Settings storage, migration, URL normalization and search helper
 src/options.*      Options page (instances, detection, menu object types)
 src/popup.*        Toolbar popup search box
 src/style.css      Shared styles (light and dark mode)
 icons/             Extension icons
-test/              Unit tests for src/netbox.js, src/api.js and src/dns.js
+test/              Unit tests for src/netbox.js and src/api.js
 ```
 
 ## Development
@@ -138,8 +126,6 @@ Settings from version 1.0 (a single instance URL) are migrated automatically.
 - `storage`: saves your settings (synced across your Chrome profile) and API tokens (this device only).
 - `activeTab` and `scripting`: read the text of a right-clicked link, and register the selection
   preview and page check scripts when they're enabled.
-- `webRequest`: read which IP address a page was loaded from, for the page check. It only sees
-  sites the extension has access to, so nothing unless the page check or preview is on.
 - Optional host access: your NetBox instance URLs for the API features, and all websites for the
   selection preview and the page check. Chrome asks when you turn these on, and access is returned when you turn the
   API features off.

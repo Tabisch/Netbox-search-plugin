@@ -1,10 +1,12 @@
-// Content script: looks up the IP address of the current page in NetBox. If
-// it's documented, a small note links to the entry; if it's missing but lies
-// in a known prefix, a banner offers to document it.
-// Only registered when "Check the IP address of pages you visit" is enabled.
+// Content script: for pages opened by IP address, looks the address up in
+// NetBox. If it's documented, a small note links to the entry; if it's
+// missing but lies in a known prefix, a banner offers to document it.
+// Only registered when "Offer to document IP addresses you browse to" is on.
 
 (() => {
-  if (window.__netboxSearchPageCheck || window.top !== window) {
+  // Only IPv4 and [IPv6] hosts; the background worker validates further.
+  const isIpHost = /^(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:.]+\])$/i.test(location.hostname);
+  if (!isIpHost || window.__netboxSearchPageCheck || window.top !== window) {
     return;
   }
   window.__netboxSearchPageCheck = true;
@@ -90,7 +92,7 @@
       el("li", {}, [
         el("a", { href: r.url, target: "_blank", rel: "noopener" }, [
           el("div", { className: "title", textContent: r.name ? `${r.display} — ${r.name}` : r.display }),
-          el("div", { className: "detail", textContent: [r.detail, `matched by ${r.via}`].filter(Boolean).join(" · ") }),
+          el("div", { className: "detail", textContent: r.detail }),
         ]),
       ]),
     );
@@ -99,15 +101,13 @@
 
   function missingCard(data) {
     const { create } = data;
-    const address = create.address.split("/")[0];
-    const what = address === data.host ? address : `${data.host} (${address})`;
     const documentLink = el("a", { className: "primary", href: create.url, target: "_blank", rel: "noopener", textContent: "Document in NetBox" });
     documentLink.addEventListener("click", hide);
-    const notNow = el("button", { textContent: "Not now", title: "Don't ask again for this site until Chrome restarts" });
+    const notNow = el("button", { textContent: "Not now", title: "Don't ask again for this address until Chrome restarts" });
     notNow.addEventListener("click", () => {
       hide();
       try {
-        chrome.runtime.sendMessage({ action: "pageCheckDismiss", host: data.host }).catch(() => {});
+        chrome.runtime.sendMessage({ action: "pageCheckDismiss", address: data.address }).catch(() => {});
       } catch {
         // The extension was reloaded or disabled.
       }
@@ -115,7 +115,7 @@
     return el("div", { className: "card" }, [
       header(data),
       el("div", { className: "question", textContent: "Do you want to document this IP?" }),
-      el("div", { className: "detail", textContent: `${what} isn't in NetBox yet.` }),
+      el("div", { className: "detail", textContent: `${data.address} isn't in NetBox yet.` }),
       el("div", { className: "detail", textContent: [`In ${create.prefix}`, create.detail].filter(Boolean).join(" · ") }),
       el("div", { className: "actions" }, [documentLink, notNow]),
     ]);

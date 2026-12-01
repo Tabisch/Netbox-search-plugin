@@ -22,12 +22,9 @@ export const DEFAULTS = {
   previewInFields: false,
   // Place the preview at the mouse pointer instead of below the selection.
   previewAtPointer: false,
-  // Look up the IP address of each visited page in NetBox and offer to
-  // document it if it's missing. Also needs access to all sites.
+  // For pages opened by IP address, look the address up in NetBox and offer
+  // to document it if it's missing. Also needs access to all sites.
   pageCheck: false,
-  // DNS-over-HTTPS server for resolving host names when the browser didn't
-  // report the IP it connected to (e.g. pages from the cache). Empty: off.
-  dohUrl: "",
 };
 
 // Match pattern for chrome.permissions covering an instance.

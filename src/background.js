@@ -1,5 +1,4 @@
 import { findIpAddresses, ipCreateSuggestion, searchApi } from "./api.js";
-import { resolveHost } from "./dns.js";
 import { ALL, OBJECT_TYPES, buildSearchUrl, detectQuery } from "./netbox.js";
 import {
   ALL_SITES,
@@ -221,85 +220,31 @@ async function previewLookup(query, senderUrl) {
   return value;
 }
 
-// Page check: the IP address each tab's page was loaded from, as reported by
-// the browser. This is the address Chrome actually connected to, resolved
-// with the system's DNS, so internal host names work too. Kept in session
-// storage because the service worker can stop between page load and check.
-// Only sites the extension has access to are reported.
-const tabKey = (tabId) => `tab-ip-${tabId}`;
-
-chrome.webRequest.onResponseStarted.addListener(
-  (details) => {
-    if (details.tabId < 0 || !details.ip) {
-      return;
-    }
-    let host;
-    try {
-      host = new URL(details.url).hostname;
-    } catch {
-      return;
-    }
-    chrome.storage.session.set({ [tabKey(details.tabId)]: { host, ip: details.ip } }).catch(() => {});
-  },
-  { urls: ["http://*/*", "https://*/*"], types: ["main_frame"] },
-);
-
-chrome.tabs.onRemoved.addListener((tabId) => {
-  chrome.storage.session.remove(tabKey(tabId)).catch(() => {});
-});
-
-const DNS_TIMEOUT_MS = 3000;
-
-// The IP addresses a page's host stands for: the host itself if it is an IP
-// address, else the address Chrome connected to, else (if configured) the
-// addresses from DNS-over-HTTPS.
-async function pageAddresses(settings, host, tabId) {
-  const literal = host.replace(/^\[|\]$/g, "");
-  const detected = detectQuery(literal);
-  if (detected?.kind === "IP address") {
-    return { addresses: [detected.params.address], hostname: null };
-  }
-  const key = tabKey(tabId);
-  const stored = tabId == null ? {} : await chrome.storage.session.get(key);
-  const connected = stored[key];
-  if (connected?.host === host) {
-    return { addresses: [connected.ip.replace(/^\[|\]$/g, "")], hostname: host };
-  }
-  if (settings.dohUrl) {
-    try {
-      const addresses = await resolveHost(settings.dohUrl, host, { signal: AbortSignal.timeout(DNS_TIMEOUT_MS) });
-      return { addresses, hostname: host };
-    } catch {
-      // Fall through to matching the DNS name only.
-    }
-  }
-  return { addresses: [], hostname: host };
-}
-
-// Short-lived cache, so reloading or browsing within a site doesn't hit the
-// API every time.
+// Short-lived cache, so reloading or browsing within a device's web interface
+// doesn't hit the API every time.
 const pageCache = new Map();
 const PAGE_TTL_MS = 60_000;
 const DISMISSED_KEY = "page-check-dismissed";
 
-async function dismissedHosts() {
-  const { [DISMISSED_KEY]: hosts = [] } = await chrome.storage.session.get(DISMISSED_KEY);
-  return hosts;
+async function dismissedAddresses() {
+  const { [DISMISSED_KEY]: addresses = [] } = await chrome.storage.session.get(DISMISSED_KEY);
+  return addresses;
 }
 
-// "Not now" on the banner: no more offers for that host until the browser
+// "Not now" on the banner: no more offers for that address until the browser
 // restarts.
-async function dismissHost(host) {
-  const hosts = await dismissedHosts();
-  if (!hosts.includes(host)) {
-    await chrome.storage.session.set({ [DISMISSED_KEY]: [...hosts, host] });
+async function dismissAddress(address) {
+  const addresses = await dismissedAddresses();
+  if (!addresses.includes(address)) {
+    await chrome.storage.session.set({ [DISMISSED_KEY]: [...addresses, address] });
   }
 }
 
-// What the page check shows for a page: { status: "found", results } if its
-// IP address or host name is in NetBox, { status: "missing", create } if its
-// address isn't but lies inside a known prefix, otherwise null.
-async function pageLookup(pageUrl, tabId) {
+// The page check, for pages opened by IP address (e.g. a device's web
+// interface at https://10.0.0.5): { status: "found", results } if the address
+// is in NetBox, { status: "missing", create } if it isn't but lies inside a
+// known prefix, otherwise null. Pages opened by host name are skipped.
+async function pageLookup(pageUrl) {
   const settings = await getSettings();
   if (!settings.pageCheck) {
     return null;
@@ -322,28 +267,27 @@ async function pageLookup(pageUrl, tabId) {
     return null;
   }
 
-  const { addresses, hostname } = await pageAddresses(settings, url.hostname, tabId);
-  const key = `${instance.id}${SEP}${hostname ?? ""}${SEP}${addresses.join(",")}`;
+  const detected = detectQuery(url.hostname.replace(/^\[|\]$/g, ""));
+  if (detected?.kind !== "IP address") {
+    return null;
+  }
+  const address = detected.params.address;
+  const key = `${instance.id}${SEP}${address}`;
   const cached = pageCache.get(key);
   if (cached && Date.now() - cached.time < PAGE_TTL_MS) {
     return cached.value;
   }
 
   const token = (await getTokens())[instance.id];
-  const dismissed = (await dismissedHosts()).includes(url.hostname);
   let value = null;
   try {
-    const results = await findIpAddresses(instance.url, token, { addresses, hostname });
+    const results = await findIpAddresses(instance.url, token, address);
     if (results.length) {
-      value = { status: "found", instanceName: instanceLabel(instance), host: url.hostname, results: results.slice(0, 5) };
-    } else if (!dismissed) {
-      // The first address inside a known prefix gets the "document" offer.
-      for (const address of addresses) {
-        const create = await ipCreateSuggestion(instance.url, token, address, { dnsName: hostname ?? undefined });
-        if (create) {
-          value = { status: "missing", instanceName: instanceLabel(instance), host: url.hostname, create };
-          break;
-        }
+      value = { status: "found", instanceName: instanceLabel(instance), address, results: results.slice(0, 5) };
+    } else if (!(await dismissedAddresses()).includes(address)) {
+      const create = await ipCreateSuggestion(instance.url, token, address);
+      if (create) {
+        value = { status: "missing", instanceName: instanceLabel(instance), address, create };
       }
     }
   } catch {
@@ -372,11 +316,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.action === "pageCheck" && sender.tab && sender.frameId === 0) {
-    pageLookup(sender.url, sender.tab.id).then(sendResponse, () => sendResponse(null));
+    pageLookup(sender.url).then(sendResponse, () => sendResponse(null));
     return true;
   }
-  if (message?.action === "pageCheckDismiss" && typeof message.host === "string") {
-    dismissHost(message.host).catch((error) => console.error(error));
+  if (message?.action === "pageCheckDismiss" && typeof message.address === "string") {
+    dismissAddress(message.address).catch((error) => console.error(error));
     return false;
   }
   return false;
