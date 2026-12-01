@@ -16,7 +16,7 @@
       margin-bottom: 8px;
     }
     .instance { margin-bottom: 16px; }
-    .instance input.invalid { border-color: var(--error); }
+    input.invalid { border-color: var(--error); }
     .instance .token { grid-column: 2 / 4; }
     .instance .row-status { grid-column: 2 / 5; margin: 0; min-height: 0; font-size: 12px; }
     .instance .row-status:empty { display: none; }
@@ -107,6 +107,24 @@
         </label>
         <div class="hint">Shows a small card with NetBox matches from the default instance below selected text.
           This asks for access to all websites so the preview can run on them. Selected text is only sent to your NetBox.</div>
+      </div>
+      <div class="field">
+        <label class="check">
+          <input id="pageCheck" type="checkbox" data-needs-api>
+          Check the IP address of pages you visit
+        </label>
+        <div class="hint">Looks up the address of each page you open (e.g. a device's web interface) in the default
+          instance. If it's documented, a small note links to the entry. If it's missing but lies in a known prefix, a
+          banner asks whether to document it and opens the prefilled add form. Host names are matched by the IP address
+          Chrome connected to and by the IP's DNS name. This asks for access to all websites.</div>
+      </div>
+      <div class="field">
+        <label for="dohUrl">DNS-over-HTTPS server (optional)</label>
+        <input id="dohUrl" type="url" placeholder="https://dns.example.com/dns-query" data-needs-api>
+        <div class="hint">Used by the page check to resolve a host name when Chrome didn't report the address it
+          connected to, e.g. for pages loaded from the cache. Host names are sent to this server, so prefer your own
+          (internal names usually don't resolve on public servers such as <code>https://cloudflare-dns.com/dns-query</code>).
+          Leave empty to only match by connection address and DNS name.</div>
       </div>
 
       <h2>Context menu object types</h2>

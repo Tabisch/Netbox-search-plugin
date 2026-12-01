@@ -196,9 +196,10 @@ export function mostSpecificPrefix(prefixes) {
 }
 
 // The NetBox "add IP address" form, prefilled from `prefix`: the address
-// (with the prefix's mask unless one was given), VRF, tenant and status.
-// NetBox's edit views take initial values from the query string.
-export function ipCreateUrl(instanceUrl, address, prefix) {
+// (with the prefix's mask unless one was given), VRF, tenant and status, plus
+// `dnsName` if given. NetBox's edit views take initial values from the query
+// string.
+export function ipCreateUrl(instanceUrl, address, prefix, { dnsName } = {}) {
   const url = new URL(`${instanceUrl}/ipam/ip-addresses/add/`);
   const withMask = address.includes("/") ? address : `${address}/${maskLength(prefix)}`;
   url.searchParams.set("address", withMask);
@@ -212,13 +213,17 @@ export function ipCreateUrl(instanceUrl, address, prefix) {
   if (IP_STATUSES.includes(status)) {
     url.searchParams.set("status", status);
   }
+  if (dnsName) {
+    url.searchParams.set("dns_name", dnsName);
+  }
   return url.href;
 }
 
 // If `query` is an IP address that isn't in NetBox yet but lies in a known
 // prefix, returns { address, prefix, detail, url } with a link to create it,
-// prefilled from the most specific containing prefix. Otherwise null.
-export async function ipCreateSuggestion(instanceUrl, token, query, { signal } = {}) {
+// prefilled from the most specific containing prefix (and `dnsName`, if
+// given). Otherwise null.
+export async function ipCreateSuggestion(instanceUrl, token, query, { signal, dnsName } = {}) {
   const detected = detectQuery(query);
   if (detected?.kind !== "IP address") {
     return null;
@@ -242,8 +247,63 @@ export async function ipCreateSuggestion(instanceUrl, token, query, { signal } =
     address,
     prefix: prefix.display ?? prefix.prefix,
     detail: describe({ status: prefix.status, vrf: prefix.vrf, tenant: prefix.tenant }),
-    url: ipCreateUrl(instanceUrl, address, prefix),
+    url: ipCreateUrl(instanceUrl, address, prefix, { dnsName }),
   };
+}
+
+function toResult(object, instanceUrl, typeLabel) {
+  const display = object.display ?? object.address ?? String(object.id);
+  return { typeLabel, display, name: nameFor(object, display), detail: describe(object), url: webUrl(object, instanceUrl) };
+}
+
+function sameHost(a, b) {
+  return a.toLowerCase().replace(/\.$/, "") === b.toLowerCase().replace(/\.$/, "");
+}
+
+// NetBox IP address objects for a web page's host: those with one of
+// `addresses` (in any VRF), and those whose DNS name is `hostname`. Returns
+// { typeLabel, display, name, detail, url, via } results, without duplicates;
+// `via` is "address" or "DNS name".
+export async function findIpAddresses(instanceUrl, token, { addresses = [], hostname } = {}, { signal } = {}) {
+  const requests = addresses.map((address) =>
+    apiGet(instanceUrl, token, "/ipam/ip-addresses/", { address, limit: 20 }, signal).then((data) => ({ data, via: "address" })),
+  );
+  if (hostname) {
+    requests.push(
+      apiGet(instanceUrl, token, "/ipam/ip-addresses/", { dns_name__ie: hostname.replace(/\.$/, ""), limit: 20 }, signal).then(
+        (data) => ({
+          // Double-check the match, in case an older NetBox ignores the filter.
+          data: { results: (data.results ?? []).filter((ip) => ip.dns_name && sameHost(ip.dns_name, hostname)) },
+          via: "DNS name",
+        }),
+      ),
+    );
+  }
+  const settled = await Promise.allSettled(requests);
+  if (signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  const seen = new Set();
+  const results = [];
+  const errors = [];
+  for (const outcome of settled) {
+    if (outcome.status === "rejected") {
+      errors.push(outcome.reason);
+      continue;
+    }
+    const { data, via } = outcome.value;
+    for (const object of data.results ?? []) {
+      if (seen.has(object.id)) {
+        continue;
+      }
+      seen.add(object.id);
+      results.push({ ...toResult(object, instanceUrl, "IP address"), via });
+    }
+  }
+  if (errors.length && errors.length === settled.length) {
+    throw errors[0];
+  }
+  return results;
 }
 
 // Returns NetBox's version string, or throws ApiError. /api/status/ can be

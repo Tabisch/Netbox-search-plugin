@@ -5,6 +5,7 @@ import {
   authHeader,
   checkConnection,
   describe,
+  findIpAddresses,
   ipCreateSuggestion,
   ipCreateUrl,
   mostSpecificPrefix,
@@ -192,4 +193,30 @@ test("ipCreateSuggestion skips existing IPs, IPs outside prefixes and other quer
   assert.equal(await ipCreateSuggestion(base, "", "10.1.2.0/24"), null);
   assert.equal(await ipCreateSuggestion(base, "", "sw01"), null);
   assert.equal(calls.length, before);
+});
+
+test("ipCreateUrl prefills the DNS name", () => {
+  const url = new URL(ipCreateUrl(base, "10.1.2.5", { prefix: "10.1.2.0/24" }, { dnsName: "sw1.example.com" }));
+  assert.equal(url.searchParams.get("dns_name"), "sw1.example.com");
+});
+
+test("findIpAddresses matches by address and DNS name without duplicates", async (t) => {
+  const ip = (id, address, dns) => ({ id, display: address, address, dns_name: dns, display_url: `${base}/ipam/ip-addresses/${id}/` });
+  const calls = stubFetch(t, (url) => {
+    if (url.searchParams.get("address") === "10.1.2.5") {
+      return json({ count: 1, results: [ip(1, "10.1.2.5/24", "sw1.example.com")] });
+    }
+    // An older NetBox that ignores the filter returns unrelated IPs.
+    return json({ count: 3, results: [ip(1, "10.1.2.5/24", "SW1.example.com."), ip(2, "10.9.9.9/24", "sw1.example.com"), ip(3, "10.0.0.1/24", "other")] });
+  });
+  const results = await findIpAddresses(base, "", { addresses: ["10.1.2.5"], hostname: "sw1.example.com" });
+  assert.deepEqual(results.map((r) => [r.display, r.via]), [["10.1.2.5/24", "address"], ["10.9.9.9/24", "DNS name"]]);
+  assert.equal(results[0].url, `${base}/ipam/ip-addresses/1/`);
+  assert.equal(calls[1].url.searchParams.get("dns_name__ie"), "sw1.example.com");
+});
+
+test("findIpAddresses without a host name only looks up addresses", async (t) => {
+  const calls = stubFetch(t, () => json({ count: 0, results: [] }));
+  assert.deepEqual(await findIpAddresses(base, "", { addresses: ["10.1.2.5"] }), []);
+  assert.equal(calls.length, 1);
 });
